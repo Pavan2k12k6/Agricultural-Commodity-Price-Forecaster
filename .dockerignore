@@ -1,0 +1,8 @@
+.venv
+venv
+.git
+__pycache__
+*.pyc
+models/*.joblib
+models/metadata.json
+notebooks/figures
