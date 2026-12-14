@@ -6,8 +6,6 @@ __pycache__/
 .mypy_cache/
 .DS_Store
 *.egg-info/
-models/*.joblib
-models/metadata.json
 notebooks/figures/*.png
 notebooks/figures/insights.txt
 data/raw/tiny_test*.csv
