@@ -1,0 +1,116 @@
+{
+  "commodities": [
+    "maize",
+    "rice",
+    "wheat"
+  ],
+  "supervised_cols": [
+    "temp_c",
+    "rainfall_mm",
+    "humidity_pct",
+    "month",
+    "quarter",
+    "dayofyear",
+    "price_lag1",
+    "price_lag7",
+    "price_lag14",
+    "price_lag30",
+    "roll_mean_7",
+    "roll_mean_30",
+    "roll_std_7",
+    "roll_std_30",
+    "roll_min_7",
+    "roll_max_7",
+    "price_momentum_7",
+    "rain_7d_sum",
+    "temp_7d_mean",
+    "month_sin",
+    "month_cos",
+    "dayofyear_sin",
+    "dayofyear_cos"
+  ],
+  "arima_exog_cols": [
+    "temp_c",
+    "rainfall_mm",
+    "humidity_pct",
+    "month",
+    "quarter",
+    "dayofyear"
+  ],
+  "evaluation_metrics_holdout_cv": {
+    "maize": {
+      "arima_holdout": {
+        "rmse": 33.53551934017995,
+        "mae": 26.11120062365199
+      },
+      "xgb_holdout": {
+        "rmse": 13.656120152260407,
+        "mae": 9.690117223938898
+      },
+      "xgboost_time_series_cv": {
+        "cv_rmse_mean": 10.027888842900463,
+        "cv_mae_mean": 7.6473946328488935,
+        "cv_folds": 5
+      },
+      "best_hyperparameters": {
+        "max_depth": 5,
+        "learning_rate": 0.04,
+        "n_estimators": 500,
+        "subsample": 0.9,
+        "colsample_bytree": 0.85,
+        "reg_alpha": 0.1,
+        "reg_lambda": 1.2
+      }
+    },
+    "rice": {
+      "arima_holdout": {
+        "rmse": 3.3200737614699642,
+        "mae": 2.742820503737568
+      },
+      "xgb_holdout": {
+        "rmse": 0.2932289547056229,
+        "mae": 0.22587358180563263
+      },
+      "xgboost_time_series_cv": {
+        "cv_rmse_mean": 0.9072895359056105,
+        "cv_mae_mean": 0.7356713336447012,
+        "cv_folds": 5
+      },
+      "best_hyperparameters": {
+        "max_depth": 3,
+        "learning_rate": 0.05,
+        "n_estimators": 400,
+        "subsample": 0.85,
+        "colsample_bytree": 0.9,
+        "reg_alpha": 0.01,
+        "reg_lambda": 0.8
+      }
+    },
+    "wheat": {
+      "arima_holdout": {
+        "rmse": 71.93140224634446,
+        "mae": 60.28455632821585
+      },
+      "xgb_holdout": {
+        "rmse": 21.249524461134857,
+        "mae": 16.567795179376553
+      },
+      "xgboost_time_series_cv": {
+        "cv_rmse_mean": 14.351690011116172,
+        "cv_mae_mean": 11.1638026267105,
+        "cv_folds": 5
+      },
+      "best_hyperparameters": {
+        "max_depth": 3,
+        "learning_rate": 0.05,
+        "n_estimators": 400,
+        "subsample": 0.85,
+        "colsample_bytree": 0.9,
+        "reg_alpha": 0.01,
+        "reg_lambda": 0.8
+      }
+    }
+  },
+  "data_path_used": "C:\\Users\\pavan\\OneDrive\\Desktop\\DSATM\\Agri\\data\\raw\\commodities.csv",
+  "production_note": "Models fine-tuned via TimeSeriesSplit and persisted with StandardScaler."
+}
