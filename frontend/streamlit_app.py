@@ -29,7 +29,7 @@ from agr_forecast.currency import (
     assess_farmer_pricing,
     futures_to_inr_quintal,
 )
-from agr_forecast.database import get_db_stats, init_db, sync_csv_to_db
+
 
 st.set_page_config(
     page_title="Agri Commodity Price Forecaster (High-Precision)",
@@ -38,8 +38,16 @@ st.set_page_config(
 )
 
 # Initialize DB on load
-init_db()
-sync_csv_to_db()
+# Connect to deployed FastAPI backend
+BACKEND_URL = "https://agri-price-backend-sn0m.onrender.com"
+
+try:
+    response = requests.get(f"{BACKEND_URL}/db/stats", timeout=30)
+    response.raise_for_status()
+    stats = response.json()
+except requests.RequestException as e:
+    stats = None
+    st.sidebar.error(f"Backend connection failed: {e}")
 
 st.title("🌾 Agricultural Commodity Price Forecaster — AI & ML Precision")
 st.caption("Real-Time Internet Market Feeds + Open-Meteo Live Meteorology + Fine-Tuned Ensemble Engine")
@@ -56,14 +64,16 @@ api_base = st.sidebar.text_input(
 )
 
 # Database Status
-stats = get_db_stats()
 st.sidebar.subheader("🗄️ Database & Feed Status")
-st.sidebar.success(f"**Status:** Connected to Live Web")
-st.sidebar.info(
-    f"**Total Historical Records:** {stats['total_records']:,}\n\n"
-    f"**Internet Date Range:** {stats['earliest_date']} → {stats['latest_date']}\n\n"
-    f"**Storage Engine:** SQLite WAL Mode (`data/agri_store.db`)"
-)
+
+if stats:
+    st.sidebar.success("Backend database connected")
+    st.sidebar.info(
+        f"**Total Historical Records:** {stats['total_records']:,}\n\n"
+        f"**Internet Date Range:** {stats['earliest_date']} → {stats['latest_date']}\n\n"
+        f"**Storage Engine:** Backend database"
+    )
+
 
 # Live Internet Sync Button
 if st.sidebar.button("🌐 Pull Latest Internet Data (1000 Days)"):
