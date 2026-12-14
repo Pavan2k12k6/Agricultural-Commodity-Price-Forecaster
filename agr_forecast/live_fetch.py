@@ -108,6 +108,47 @@ def fetch_open_meteo_forecast_tail(
     ).drop_duplicates("date")
 
 
+def fetch_live_future_weather(
+    lat: float = 28.6139,
+    lon: float = 77.2090,
+    forecast_days: int = 16,
+    session: requests.Session | None = None,
+) -> pd.DataFrame:
+    """Fetch official numerical weather forecast for upcoming days (up to 16 days supported)."""
+    sess = session or requests.Session()
+    days = min(16, max(1, int(forecast_days)))
+    resp = sess.get(
+        FORECAST_URL,
+        params={
+            "latitude": lat,
+            "longitude": lon,
+            "forecast_days": days,
+            "timezone": "UTC",
+            "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_mean",
+        },
+        timeout=30,
+    )
+    resp.raise_for_status()
+    data = resp.json().get("daily") or {}
+    if not data.get("time"):
+        raise RuntimeError("Open-Meteo returned empty forecast.")
+    ts = pd.DatetimeIndex(pd.to_datetime(data["time"])).normalize()
+    tmax = pd.to_numeric(data.get("temperature_2m_max"), errors="coerce")
+    tmin = pd.to_numeric(data.get("temperature_2m_min"), errors="coerce")
+    temp = pd.concat([tmax, tmin], axis=1).mean(axis=1)
+    precip = pd.to_numeric(data.get("precipitation_sum"), errors="coerce").fillna(0.0).clip(lower=0.0)
+    rh = pd.to_numeric(data.get("relative_humidity_2m_mean"), errors="coerce").fillna(65.0).clip(10.0, 99.0)
+
+    return pd.DataFrame(
+        {
+            "date": ts,
+            "temp_c": temp.values,
+            "rainfall_mm": precip.values,
+            "humidity_pct": rh.values,
+        }
+    ).drop_duplicates("date").sort_values("date").reset_index(drop=True)
+
+
 def compose_weather_panel(lat: float, lon: float, start: date, end: date) -> pd.DataFrame:
     archive = fetch_open_meteo_archive(lat, lon, start, end)
 
