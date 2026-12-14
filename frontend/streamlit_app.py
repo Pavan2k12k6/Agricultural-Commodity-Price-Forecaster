@@ -49,8 +49,11 @@ if "forecast_cache" not in st.session_state:
 
 # Sidebar: System & Ingestion Controls
 st.sidebar.header("⚙️ Data Feeds & Live Internet Sync")
-use_api = st.sidebar.checkbox("Route through FastAPI Backend", value=False)
-api_base = st.sidebar.text_input("API Base URL", "http://127.0.0.1:8000")
+use_api = st.sidebar.checkbox("Route through FastAPI Backend", value=True)
+api_base = st.sidebar.text_input(
+    "API Base URL",
+    "https://agri-price-backend-sn0m.onrender.com"
+)
 
 # Database Status
 stats = get_db_stats()
