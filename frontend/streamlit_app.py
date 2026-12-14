@@ -22,8 +22,6 @@ import pandas as pd
 import requests
 import streamlit as st
 
-from agr_forecast.artifacts import load_metadata
-from agr_forecast.config import DATA_RAW
 from agr_forecast.currency import (
     GOVT_MSP_INR_PER_QUINTAL,
     assess_farmer_pricing,
@@ -76,46 +74,48 @@ if stats:
 
 
 # Live Internet Sync Button
-if st.sidebar.button("🌐 Pull Latest Internet Data (1000 Days)"):
-    with st.sidebar.status("Connecting to Yahoo Finance & Open-Meteo..."):
+# Live Internet Sync through FastAPI Backend
+if st.sidebar.button("🌐 Pull Latest Internet Data (730 Days)"):
+    with st.sidebar.status("Syncing data through backend..."):
         try:
-            from agr_forecast.scheduler import sync_live_pipeline
-            data = sync_live_pipeline(history_days=1000, retrain=False)
+            r = requests.post(
+                f"{BACKEND_URL}/sync",
+                json={"retrain": False, "days": 730},
+                timeout=300,
+            )
+            r.raise_for_status()
+            result = r.json()
 
-            if data.get("status") == "success":
-                st.sidebar.success(f"Fetched {data.get('rows_synced')} live records up to today!")
-                st.rerun()
-            else:
-                st.sidebar.error(f"Sync error: {data.get('message')}")
-        except Exception as ex:
-            st.sidebar.error(f"Failed to sync: {ex}")
-
-if st.sidebar.button("🧠 Fine-Tune & Retrain Models"):
-    with st.spinner("Running Time-Series CV Hyperparameter Optimization..."):
-        try:
-            from agr_forecast.train_pipeline import train_all
-            train_all(DATA_RAW)
-            st.sidebar.success("Models fine-tuned & saved under `models/`.")
+            st.sidebar.success(f"Sync completed: {result}")
             st.rerun()
-        except Exception as e:
-            st.sidebar.error(str(e))
+
+        except requests.RequestException as e:
+            st.sidebar.error(f"Sync failed: {e}")
+            
+if st.sidebar.button("🧠 Fine-Tune & Retrain Models"):
+    with st.spinner("Retraining models on backend..."):
+        try:
+            r = requests.post(
+                f"{BACKEND_URL}/train",
+                timeout=600,
+            )
+            r.raise_for_status()
+
+            st.sidebar.success(f"Training completed: {r.json()}")
+            st.rerun()
+
+        except requests.RequestException as e:
+            st.sidebar.error(f"Training failed: {e}")
 
 st.sidebar.markdown("---")
 # Load and show model accuracy metadata in sidebar
-try:
-    meta = load_metadata()
-    metrics = meta.get("evaluation_metrics_holdout_cv", {})
-    st.sidebar.subheader("🎯 Model Precision Metrics")
-    for c_name, c_metrics in metrics.items():
-        xgb_m = c_metrics.get("xgb_holdout", {})
-        ar_m = c_metrics.get("arima_holdout", {})
-        st.sidebar.markdown(
-            f"**{c_name.capitalize()}**:  \n"
-            f"• XGBoost MAE: `{xgb_m.get('mae', 0):.2f}`  \n"
-            f"• ARIMA MAE: `{ar_m.get('mae', 0):.2f}`"
-        )
-except Exception:
-    pass
+
+st.sidebar.subheader("🎯 Model Precision Metrics")
+st.sidebar.info(
+    "Model evaluation metrics are currently available "
+    "through the backend training process."
+)
+
 
 # Main Control Bar
 col1, col2, col3 = st.columns([1.5, 2, 2])
@@ -141,34 +141,38 @@ with col3:
 is_inr = "INR" in currency_mode
 unit_label = "₹ / Quintal" if is_inr else "US cents / contract"
 
+
 # Predict trigger
 if st.button("🚀 Compute Exact Price Forecast & Advisory", type="primary"):
     if not horizons:
         st.warning("Please select at least one forecast horizon.")
     else:
-        with st.spinner("Computing fine-tuned ensemble with live Open-Meteo weather..."):
+        with st.spinner("Generating forecasts through backend..."):
             try:
-                if use_api:
-                    r = requests.post(
-                        f"{api_base.rstrip('/')}/predict",
-                        json={"commodity": commodity, "horizons": horizons},
-                        timeout=180,
-                    )
-                    r.raise_for_status()
-                    resp = r.json()
-                    st.session_state["forecast_cache"] = resp.get("horizons", {})
-                    st.session_state["commodity_cached"] = resp.get("commodity", commodity)
-                else:
-                    from agr_forecast.predict_pipeline import forecasts_for_horizons
-                    st.session_state["forecast_cache"] = forecasts_for_horizons(
-                        DATA_RAW, commodity, horizons
-                    )
-                    st.session_state["commodity_cached"] = commodity
-                st.success("High-precision forecasts generated!")
-            except Exception as e:
-                st.error(f"Forecasting error: {e}")
+                r = requests.post(
+                    f"{BACKEND_URL}/predict",
+                    json={
+                        "commodity": commodity,
+                        "horizons": horizons
+                    },
+                    timeout=180,
+                )
+                r.raise_for_status()
+
+                resp = r.json()
+
+                st.session_state["forecast_cache"] = resp.get("horizons", {})
+                st.session_state["commodity_cached"] = resp.get(
+                    "commodity", commodity
+                )
+
+                st.success("Forecast generated successfully!")
+
+            except requests.RequestException as e:
+                st.error(f"Backend forecasting error: {e}")
 
 hs = st.session_state.get("forecast_cache")
+
 if hs:
     hs = {str(k): v for k, v in hs.items()}
 current_comm = st.session_state.get("commodity_cached", commodity)
@@ -312,35 +316,73 @@ else:
                 file_name=f"precision_forecast_{current_comm}_{h_key}d.csv",
                 mime="text/csv",
             )
+# Backtest overlay
+try:
+    st.markdown("### 📊 Historical Backtest Validation (Hold-out Tail)")
 
-    # Backtest overlay
-    try:
-        from agr_forecast.predict_pipeline import backtest_overlap
-        st.markdown("### 📊 Historical Backtest Validation (Hold-out Tail)")
-        bt = backtest_overlap(DATA_RAW, current_comm, holdout_days=28)
+    response = requests.get(
+        f"{BACKEND_URL}/backtest_overlay",
+        params={
+            "commodity": current_comm,
+            "days": 28
+        },
+        timeout=60
+    )
+    response.raise_for_status()
+    bt = response.json()
 
-        b_actual = [futures_to_inr_quintal(v, current_comm) for v in bt["actual"]] if is_inr else bt["actual"]
-        b_ens = [futures_to_inr_quintal(v, current_comm) for v in bt["ensemble_approx"]] if is_inr else bt["ensemble_approx"]
-        b_xgb = [futures_to_inr_quintal(v, current_comm) for v in bt["xgboost_approx"]] if is_inr else bt["xgboost_approx"]
-        b_arima = [futures_to_inr_quintal(v, current_comm) for v in bt["arima_approx"]] if is_inr else bt["arima_approx"]
+    b_actual = [
+        futures_to_inr_quintal(v, current_comm) for v in bt["actual"]
+    ] if is_inr else bt["actual"]
 
-        bdf = pd.DataFrame({
-            "Date": bt["dates_actual"],
-            f"Actual ({unit_label})": b_actual,
-            f"Ensemble ({unit_label})": b_ens,
-            f"XGBoost ({unit_label})": b_xgb,
-            f"ARIMA ({unit_label})": b_arima,
-        })
+    b_ens = [
+        futures_to_inr_quintal(v, current_comm) for v in bt["ensemble_approx"]
+    ] if is_inr else bt["ensemble_approx"]
 
-        fig2, ax2 = plt.subplots(figsize=(11, 3.8))
-        ax2.plot(bdf["Date"], bdf[f"Actual ({unit_label})"], label="Actual Historical Price", lw=2.4, color="#222222")
-        ax2.plot(bdf["Date"], bdf[f"Ensemble ({unit_label})"], label="Ensemble Predicted", lw=2.0, color="#d62728")
-        ax2.plot(bdf["Date"], bdf[f"XGBoost ({unit_label})"], "--", label="XGBoost Predicted", lw=1.5, color="#1f77b4")
-        ax2.plot(bdf["Date"], bdf[f"ARIMA ({unit_label})"], ":", label="ARIMA Predicted", lw=1.5, color="#2ca02c")
-        ax2.tick_params(axis="x", rotation=35)
-        ax2.grid(True, linestyle="--", alpha=0.5)
-        ax2.legend()
-        st.pyplot(fig2)
-        st.caption(f"Validation Note: {bt.get('note', '')}")
-    except Exception:
-        pass
+    b_xgb = [
+        futures_to_inr_quintal(v, current_comm) for v in bt["xgboost_approx"]
+    ] if is_inr else bt["xgboost_approx"]
+
+    b_arima = [
+        futures_to_inr_quintal(v, current_comm) for v in bt["arima_approx"]
+    ] if is_inr else bt["arima_approx"]
+
+    bdf = pd.DataFrame({
+        "Date": bt["dates_actual"],
+        f"Actual ({unit_label})": b_actual,
+        f"Ensemble ({unit_label})": b_ens,
+        f"XGBoost ({unit_label})": b_xgb,
+        f"ARIMA ({unit_label})": b_arima,
+    })
+
+    fig2, ax2 = plt.subplots(figsize=(11, 3.8))
+
+    ax2.plot(
+        bdf["Date"], bdf[f"Actual ({unit_label})"],
+        label="Actual Historical Price", lw=2.4, color="#222222"
+    )
+    ax2.plot(
+        bdf["Date"], bdf[f"Ensemble ({unit_label})"],
+        label="Ensemble Predicted", lw=2.0, color="#d62728"
+    )
+    ax2.plot(
+        bdf["Date"], bdf[f"XGBoost ({unit_label})"],
+        "--", label="XGBoost Predicted", lw=1.5, color="#1f77b4"
+    )
+    ax2.plot(
+        bdf["Date"], bdf[f"ARIMA ({unit_label})"],
+        ":", label="ARIMA Predicted", lw=1.5, color="#2ca02c"
+    )
+
+    ax2.tick_params(axis="x", rotation=35)
+    ax2.grid(True, linestyle="--", alpha=0.5)
+    ax2.legend()
+
+    st.pyplot(fig2)
+    st.caption(f"Validation Note: {bt.get('note', '')}")
+
+except requests.RequestException as e:
+    st.warning(f"Backtest data unavailable: {e}")
+
+except (KeyError, ValueError, TypeError) as e:
+    st.warning(f"Could not display backtest results: {e}")
